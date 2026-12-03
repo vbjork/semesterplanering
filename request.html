@@ -30,6 +30,18 @@
       margin: 0 auto;
       padding: 12px 12px 108px;
     }
+    .req-year-form {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+    }
+    .req-year-form label { font-weight: 600; }
+    .req-period-heading { margin: 0 0 8px; font-size: 1rem; }
+    .req-year-form select { width: auto; }
+    .req-year-form select, .req-year-form button { min-height: 44px; }
     .req-legend {
       display: flex;
       gap: 16px;
@@ -167,13 +179,19 @@
       <span class="req-name" id="req-emp-name"></span>
     </div>
     <div class="req-body">
+      <form class="req-year-form" id="req-year-form">
+        <label for="req-year">Planeringsår</label>
+        <select class="ds-select" id="req-year" disabled></select>
+        <button type="submit" class="ds-btn" id="req-year-show" disabled>Visa år</button>
+      </form>
       <div class="req-legend">
-        <div class="req-legend-item"><div class="req-legend-dot" style="background:#b6e2c8;"></div> Godkänd</div>
+        <div class="req-legend-item"><div class="req-legend-dot" style="background:#6BA5C9;"></div> Godkänd</div>
         <div class="req-legend-item"><div class="req-legend-dot pending"></div> Din ansökan</div>
-        <div class="req-legend-item"><div class="req-legend-dot" style="background:#6366f1;"></div> Vald</div>
-        <div class="req-legend-item"><div class="req-legend-dot" style="background:#f6d4d4;border-color:#dc2626;"></div> Röd dag</div>
+        <div class="req-legend-item"><div class="req-legend-dot" style="background:#1A4A6E;"></div> Vald</div>
+        <div class="req-legend-item"><div class="req-legend-dot" style="background:#FCE4DF;border-color:#C45C55;"></div> Röd dag</div>
       </div>
       <p class="req-hint">Markera dagarna du vill vara ledig. Ingenting skickas förrän du trycker på Skicka ansökan.</p>
+      <h2 class="req-period-heading" id="req-period-heading" hidden></h2>
       <div id="req-grid"></div>
       <div id="req-status" class="req-status"></div>
     </div>
@@ -186,7 +204,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js"></script>
-  <script src="js/calendar.js?v=20261119a"></script>
-  <script src="js/request.js?v=20261119a"></script>
+  <script src="js/calendar.js?v=20261203a"></script>
+  <script src="js/request.js?v=20261203a"></script>
 </body>
 </html>

@@ -15,7 +15,12 @@ const DAY_NAMES = ['M', 'T', 'O', 'T', 'F', 'L', 'S'];
 
 const params = new URLSearchParams(window.location.search);
 const token = params.get('token');
-const currentYear = new Date().getFullYear();
+const now = new Date();
+const calendarYear = now.getFullYear();
+// Match the admin view's available years. Unchanged token-only links default
+// to the ISO week-year, so a week spanning New Year stays together.
+const availableYears = [-1, 0, 1, 2].map(offset => calendarYear + offset);
+const selectedYear = availableYears.find(year => String(year) === params.get('year')) ?? isoWeekYear(now);
 
 let employee = null;
 let schedule = {};
@@ -23,11 +28,63 @@ let requests = {};
 let leaveTypes = {};
 let period = null;
 let selected = new Set();
-let submitting = false;
+let requestAction = null;
 
 const reqGrid = document.getElementById('req-grid');
 const reqError = document.getElementById('req-error');
 const reqStatus = document.getElementById('req-status');
+const reqYear = document.getElementById('req-year');
+const reqYearShow = document.getElementById('req-year-show');
+
+function updateYearPicker() {
+  reqYear.disabled = Boolean(requestAction);
+  reqYearShow.disabled = Boolean(requestAction) || reqYear.value === String(selectedYear);
+}
+
+function setRequestAction(action) {
+  requestAction = action;
+  updateYearPicker();
+  updateSubmitBar();
+}
+
+function initYearPicker() {
+  for (const year of availableYears) {
+    const option = document.createElement('option');
+    option.value = year;
+    option.textContent = year;
+    reqYear.appendChild(option);
+  }
+  reqYear.value = String(selectedYear);
+  const heading = document.getElementById('req-period-heading');
+  heading.textContent = 'Semesterperiod ' + selectedYear;
+  heading.hidden = false;
+  updateYearPicker();
+}
+
+async function changeRequestYear(event) {
+  event.preventDefault();
+  const nextYear = reqYear.value;
+  if (requestAction || nextYear === String(selectedYear)
+      || !availableYears.some(year => String(year) === nextYear)) return;
+
+  if (selected.size > 0) {
+    setRequestAction('year');
+    try {
+      const confirmed = await askConfirm('Byta år? Dina markerade dagar har inte skickats och försvinner om du byter år.');
+      if (!confirmed) {
+        reqYear.value = String(selectedYear);
+        return;
+      }
+    } finally {
+      setRequestAction(null);
+    }
+  }
+
+  // Load a fresh page for this year so no selection or request state can carry over.
+  const url = new URL(window.location.href);
+  url.searchParams.set('year', nextYear);
+  window.location.assign(url.href);
+}
 
 function getLeaveTypeName(index) {
   return leaveTypes[index] || COLORS[index].default;
@@ -60,18 +117,19 @@ async function init() {
 
   await loadData();
   renderGrid();
+  initYearPicker();
 }
 
 async function loadData() {
-  const { data: sched } = await db.rpc('get_employee_schedule', { p_token: token, p_year: currentYear });
+  const { data: sched } = await db.rpc('get_employee_schedule', { p_token: token, p_year: selectedYear });
   schedule = {};
   if (sched) sched.forEach(s => { schedule[s.week_number + '_' + s.day_number] = s.category; });
 
-  const { data: reqs } = await db.rpc('get_employee_requests', { p_token: token, p_year: currentYear });
+  const { data: reqs } = await db.rpc('get_employee_requests', { p_token: token, p_year: selectedYear });
   requests = {};
   if (reqs) reqs.forEach(r => { requests[r.week_number + '_' + r.day_number] = r.status; });
 
-  const { data: periodRows } = await db.rpc('get_vacation_period_by_token', { p_token: token, p_year: currentYear });
+  const { data: periodRows } = await db.rpc('get_vacation_period_by_token', { p_token: token, p_year: selectedYear });
   period = (periodRows && periodRows[0]) || null;
 
   for (const key of [...selected]) {
@@ -93,12 +151,13 @@ function updateSubmitBar() {
   }
   bar.hidden = false;
   const n = selected.size;
-  btn.disabled = n === 0 || submitting;
-  btn.textContent = submitting ? 'Skickar…' : 'Skicka ansökan';
+  btn.disabled = n === 0 || Boolean(requestAction);
+  btn.textContent = requestAction === 'submit' ? 'Skickar…' : 'Skicka ansökan';
   count.textContent = n === 0 ? 'Inga dagar valda' : (n === 1 ? '1 dag vald' : n + ' dagar valda');
 }
 
 function toggleDay(week, day) {
+  if (requestAction) return;
   const key = dayKey(week, day);
   if (selected.has(key)) selected.delete(key);
   else selected.add(key);
@@ -109,7 +168,10 @@ function renderGrid() {
   reqGrid.innerHTML = '';
 
   if (!period) {
-    reqGrid.innerHTML = '<p class="req-msg">Ingen semesterperiod har ställts in ännu.</p>';
+    const empty = document.createElement('p');
+    empty.className = 'req-msg';
+    empty.textContent = 'Ingen semesterperiod har ställts in för ' + selectedYear + ' ännu.';
+    reqGrid.appendChild(empty);
     updateSubmitBar();
     return;
   }
@@ -130,7 +192,7 @@ function renderGrid() {
     weekName.textContent = 'Vecka ' + w;
     const weekDates = document.createElement('span');
     weekDates.className = 'req-week-dates';
-    weekDates.textContent = weekRangeLabel(currentYear, w);
+    weekDates.textContent = weekRangeLabel(selectedYear, w);
     head.appendChild(weekName);
     head.appendChild(weekDates);
     section.appendChild(head);
@@ -140,7 +202,7 @@ function renderGrid() {
 
     for (let d = 1; d <= 7; d++) {
       const key = dayKey(w, d);
-      const info = dayColumnInfo(currentYear, w, d);
+      const info = dayColumnInfo(selectedYear, w, d);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'req-day';
@@ -191,44 +253,57 @@ function renderGrid() {
 }
 
 async function submitSelected() {
-  if (selected.size === 0 || submitting) return;
-  submitting = true;
-  updateSubmitBar();
-  const days = [...selected];
-  for (const key of days) {
-    const [week, day] = key.split('_').map(Number);
-    const { error } = await db.rpc('submit_vacation_request', {
-      p_token: token, p_year: currentYear, p_week: week, p_day: day, p_category: 0
-    });
-    if (error) {
-      submitting = false;
-      showStatus('Kunde inte skicka ansökan: ' + error.message, 'error');
-      await loadData();
-      renderGrid();
-      return;
+  if (selected.size === 0 || requestAction) return;
+  setRequestAction('submit');
+  try {
+    const days = [...selected];
+    for (const key of days) {
+      const [week, day] = key.split('_').map(Number);
+      const { error } = await db.rpc('submit_vacation_request', {
+        p_token: token, p_year: selectedYear, p_week: week, p_day: day, p_category: 0
+      });
+      if (error) {
+        showStatus('Kunde inte skicka ansökan: ' + error.message, 'error');
+        await loadData();
+        renderGrid();
+        return;
+      }
+      selected.delete(key);
     }
-    selected.delete(key);
+    const n = days.length;
+    showStatus(n === 1 ? 'Ansökan skickad för 1 dag' : 'Ansökan skickad för ' + n + ' dagar', 'success');
+    await loadData();
+    renderGrid();
+  } finally {
+    setRequestAction(null);
   }
-  submitting = false;
-  const n = days.length;
-  showStatus(n === 1 ? 'Ansökan skickad för 1 dag' : 'Ansökan skickad för ' + n + ' dagar', 'success');
-  await loadData();
-  renderGrid();
 }
 
 async function cancelRequest(week, day) {
-  const when = 'vecka ' + week + ' ' + ['måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag', 'söndag'][day - 1];
-  const ok = await askConfirm('Ta bort den skickade ansökan för ' + employee.name + ', ' + when + '?');
-  if (!ok) return;
-  await db.rpc('cancel_vacation_request', {
-    p_token: token, p_year: currentYear, p_week: week, p_day: day
-  });
-  delete requests[week + '_' + day];
-  showStatus('Ansökan borttagen för V' + week + ' ' + DAY_NAMES[day - 1], 'success');
-  await loadData();
-  renderGrid();
+  if (requestAction) return;
+  setRequestAction('cancel');
+  try {
+    const when = 'vecka ' + week + ' ' + ['måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag', 'söndag'][day - 1];
+    const ok = await askConfirm('Ta bort den skickade ansökan för ' + employee.name + ', ' + when + '?');
+    if (!ok) return;
+    const { error } = await db.rpc('cancel_vacation_request', {
+      p_token: token, p_year: selectedYear, p_week: week, p_day: day
+    });
+    if (error) {
+      showStatus('Kunde inte ta bort ansökan: ' + error.message, 'error');
+      return;
+    }
+    delete requests[week + '_' + day];
+    showStatus('Ansökan borttagen för V' + week + ' ' + DAY_NAMES[day - 1], 'success');
+    await loadData();
+    renderGrid();
+  } finally {
+    setRequestAction(null);
+  }
 }
 
 document.getElementById('req-submit-btn').addEventListener('click', submitSelected);
+document.getElementById('req-year-form').addEventListener('submit', changeRequestYear);
+reqYear.addEventListener('change', updateYearPicker);
 
 init();
