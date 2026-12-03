@@ -207,13 +207,16 @@ async function saveLeaveType(index, name) {
 function populateYearSelect() {
   yearSelect.innerHTML = '';
   const thisYear = new Date().getFullYear();
+  const preferred = isoWeekYear(new Date());
   for (let y = thisYear - 1; y <= thisYear + 2; y++) {
     const opt = document.createElement('option');
     opt.value = y;
     opt.textContent = y;
-    if (y === thisYear) opt.selected = true;
     yearSelect.appendChild(opt);
   }
+  const initial = [...yearSelect.options].some(opt => opt.value === String(preferred)) ? preferred : thisYear;
+  yearSelect.value = String(initial);
+  currentYear = initial;
 }
 
 const rangeStartLabel = document.getElementById('range-start-label');

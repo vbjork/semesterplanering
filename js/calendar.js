@@ -13,6 +13,14 @@ function isoWeekDate(year, week, dayNumber) {
   return new Date(week1Monday + ((week - 1) * 7 + (dayNumber - 1)) * 86400000);
 }
 
+// The Thursday of an ISO week determines its year. Use the user's local date,
+// as in isCalendarToday, then do date arithmetic in UTC to avoid DST offsets.
+function isoWeekYear(date) {
+  const thursday = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+  return thursday.getUTCFullYear();
+}
+
 function addDaysUTC(date, days) {
   return new Date(date.getTime() + days * 86400000);
 }
